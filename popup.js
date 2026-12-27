@@ -26,8 +26,7 @@ const CATEGORIES = [
 
 // The reasons that each panel shows in its own log.
 const PANEL_REASONS = {
-  phrases: /^(title|video tag|description): /,
-  transcripts: /^transcript /,
+  phrases: /^(title|description|transcript|video tag)\b/, // older versions checked video tags
   channels: /^channel: /,
   categories: /^(YouTube )?category: /, // older versions wrote "YouTube category"
 };
@@ -151,19 +150,15 @@ function buildList(config) {
 
 // Rendering
 
-function renderStatus(enabled, videos, detailsError, transcriptError) {
-  const errors = [
-    ["Video details", detailsError],
-    ["Transcripts", transcriptError],
-  ].filter(([, error]) => error);
+function renderStatus(enabled, videos, errorList) {
+  const errors = errorList.filter(([, error]) => Date.now() < error?.until);
   let text = `Blocked videos in the global log: ${videos.filter((v) => v.list === "blacklist").length}`;
   if (!enabled) text = "Off: all videos show";
   else if (errors.length) {
     text = errors
       .map(([name, { message, until }]) => {
         const time = new Date(until).toLocaleTimeString([], { timeStyle: "short" });
-        const state = Date.now() < until ? `paused until ${time}` : "failed the last time";
-        return `${name} ${state}: ${message}`;
+        return `${name} paused until ${time}: ${message}`;
       })
       .join(" ");
   }
@@ -215,12 +210,17 @@ function renderLog(allVideos) {
 
 async function render() {
   const stored = await storage.get(null);
-  const { enabled = true, levels = {}, detailsError, transcriptError } = stored;
+  const { enabled = true, levels = {}, aboutError, detailsError, transcriptError } = stored;
   const videos = getVideos(stored);
-  renderStatus(enabled, videos, detailsError, transcriptError);
+  const isOn = (level) => levels[level] !== false;
+  renderStatus(enabled, videos, [
+    ["Descriptions", aboutError],
+    ["Categories", detailsError],
+    ["Transcripts", transcriptError],
+  ]);
   for (const config of LISTS) config.render(stored, videos);
-  for (const box of $$("[data-level]")) box.checked = levels[box.dataset.level] !== false;
-  for (const label of $$("[data-off]")) label.hidden = levels[label.dataset.off] !== false;
+  for (const box of $$("[data-level]")) box.checked = isOn(box.dataset.level);
+  for (const label of $$("[data-off]")) label.hidden = isOn(label.dataset.off);
   const mentions = { ...MENTION_DEFAULTS, ...stored.mentions };
   for (const input of $$("[data-mentions]")) {
     if (input !== document.activeElement) input.value = mentions[input.dataset.mentions];
@@ -267,7 +267,7 @@ $("clear").addEventListener("click", async () => {
 });
 
 storage.onChanged.addListener((changes) => {
-  if (Object.keys(changes).some((key) => !/^(info|matches):/.test(key))) render();
+  if (Object.keys(changes).some((key) => !/^(about|info|matches):/.test(key))) render();
 });
 
 LISTS.forEach(buildList);

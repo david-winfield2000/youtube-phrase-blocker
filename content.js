@@ -12,6 +12,8 @@ const CARDS = [
 const LINK = 'a[href*="/watch?v="], a[href*="/shorts/"]';
 const VIDEO_ID = /(?:[?&]v=|\/shorts\/)([\w-]{11})/;
 const TITLE = "h3";
+const CHANNEL = 'ytd-channel-name #text, [class*="MetadataRow"]'; // the first match; Shorts have none
+const CHANNEL_LINK = 'a[href^="/@"]'; // only in search
 
 const ATTRIBUTE = "data-phrase-blocker";
 const STEP_ATTRIBUTE = "data-phrase-blocker-step"; // text in the grey box
@@ -26,7 +28,8 @@ const PAUSE_MS = 30 * 60 * 1000;
 const BLOCK_STATUSES = [0, 403, 429]; // 0 is a redirect to the "sorry" page
 const MAX_FAILED_VIDEOS = 3; // in sequence, before a pause
 
-const VIDEO_KEY = "info:"; // storage key prefix for the video details
+const ABOUT_KEY = "about:"; // storage key prefix for the description and channel
+const PLAYER_KEY = "info:"; // storage key prefix for the category
 const COUNTS_KEY = "matches:"; // storage key prefix for the number of matches
 // popup.js has the same defaults.
 const MENTION_DEFAULTS = { upTo5: 2, upTo10: 2, upTo30: 3, over30: 5 }; // video length in minutes
@@ -111,26 +114,39 @@ async function callYouTube(endpoint, body) {
   return response.text();
 }
 
-async function fetchDetails(id) {
+function makeFinalError(message) {
+  return Object.assign(new Error(message), { noRetry: true }); // the answer would be the same
+}
+
+async function fetchAbout(id) {
+  const { contents } = JSON.parse(await callYouTube("next", { videoId: id }));
+  const about = contents?.twoColumnWatchNextResults?.results?.results?.contents?.find(
+    (item) => item.videoSecondaryInfoRenderer,
+  )?.videoSecondaryInfoRenderer;
+  if (!about) throw makeFinalError("YouTube sent no description");
+  const owner = about.owner?.videoOwnerRenderer;
+  const url = owner?.navigationEndpoint?.browseEndpoint?.canonicalBaseUrl;
+  const result = {
+    description: about.attributedDescription?.content ?? "",
+    channel: owner?.title?.runs?.[0]?.text ?? "",
+    handle: /@[^/]+$/.exec(url)?.[0] ?? "",
+  };
+  browser.storage.local.set({ [ABOUT_KEY + id]: result });
+  return result;
+}
+
+// YouTube often refuses this request, so use it only for data that no other request has.
+async function fetchPlayer(id) {
   const { videoDetails, microformat, playabilityStatus } = JSON.parse(
     await callYouTube("player", { videoId: id }),
   );
   // Ignore the playability status if there are details: it applies only to playback.
-  if (!videoDetails) {
-    const error = new Error(playabilityStatus?.reason ?? "YouTube sent no video details");
-    error.noRetry = true; // the answer would be the same
-    throw error;
-  }
-  const { category = "", ownerProfileUrl = "" } = microformat?.playerMicroformatRenderer ?? {};
-  const video = {
-    category, // the English name, because the request uses hl: "en"
-    channel: videoDetails.author ?? "",
-    handle: /@[^/]+$/.exec(ownerProfileUrl)?.[0] ?? "",
-    tags: (videoDetails.keywords ?? []).join(", "), // the comma prevents a match across two tags
-    description: videoDetails.shortDescription ?? "",
+  if (!videoDetails) throw makeFinalError(playabilityStatus?.reason ?? "YouTube sent no category");
+  const result = {
+    category: microformat?.playerMicroformatRenderer?.category ?? "", // in English: hl is "en"
   };
-  browser.storage.local.set({ [VIDEO_KEY + id]: video });
-  return video;
+  browser.storage.local.set({ [PLAYER_KEY + id]: result });
+  return result;
 }
 
 async function fetchTranscript(id) {
@@ -170,16 +186,32 @@ function makeSource(properties) {
   };
 }
 
-const details = makeSource({
-  errorKey: "detailsError",
-  storageKey: VIDEO_KEY,
-  load: fetchDetails, // -> { category, channel, handle, tags, description }
-  isNeeded: () =>
-    (isOn("category") && hasNames(categories)) ||
-    (isOn("channel") && hasNames(channels)) ||
-    ((isOn("tags") || isOn("description")) && allTags.length > 0),
+// canChange tells if the data can change a decision that is already possible without it.
+const about = makeSource({
+  errorKey: "aboutError",
+  storageKey: ABOUT_KEY,
+  load: fetchAbout, // -> { description, channel, handle }
+  isNeeded: (cardData) =>
+    (isOn("description") && allTags.length > 0) || (isOn("channel") && needsChannel(cardData)),
+  canChange: ({ list }) =>
+    list === "whitelist"
+      ? isOn("channel") && channels.blacklist.length > 0
+      : (isOn("channel") && channels.whitelist.length > 0) ||
+        (isOn("description") && whitelist.length > 0),
   isComplete: () => true,
-  empty: { category: "", channel: "", handle: "", tags: "", description: "" },
+  empty: { description: "", channel: "", handle: "" },
+  step: "Checking description",
+});
+const player = makeSource({
+  errorKey: "detailsError",
+  storageKey: PLAYER_KEY,
+  load: fetchPlayer, // -> { category }
+  isNeeded: () => isOn("category") && hasNames(categories),
+  canChange: ({ list }) =>
+    list === "blacklist" && isOn("category") && categories.whitelist.length > 0,
+  isComplete: () => true,
+  empty: { category: "" },
+  step: "Checking category",
 });
 const transcripts = makeSource({
   errorKey: "transcriptError",
@@ -187,13 +219,22 @@ const transcripts = makeSource({
   load: fetchTranscript, // -> { counts: { phrase: number }, seconds }
   // Without a blacklist phrase, a transcript cannot hide a video.
   isNeeded: () => isOn("transcript") && phrases.length > 0,
+  canChange: () => false,
   isComplete: ({ counts }) => allTags.every((p) => p.text in counts),
   empty: { counts: {}, seconds: 0 },
+  step: "Checking transcript",
 });
-const SOURCES = [details, transcripts];
+const SOURCES = [about, player, transcripts]; // in this order
 
 const isOn = (level) => levels[level] !== false;
 const hasNames = ({ whitelist, blacklist }) => whitelist.length + blacklist.length > 0;
+
+// Tells if the card does not show enough to check the channel rules.
+function needsChannel({ channel, handle }) {
+  const names = [...channels.whitelist, ...channels.blacklist];
+  return names.some((name) => (name.startsWith("@") ? !handle : !channel));
+}
+
 const isPaused = (source) => Date.now() < source.error?.until;
 
 // YouTube sometimes rejects a good request, so try one more time.
@@ -277,12 +318,17 @@ function findTranscriptReasons(list, id) {
 function readCard(card) {
   const id = VIDEO_ID.exec(card.querySelector(LINK)?.getAttribute("href"))?.[1];
   const title = card.querySelector(TITLE)?.textContent.trim();
-  return id && title ? { id, title } : null;
+  const channel = card.querySelector(CHANNEL)?.textContent.trim();
+  const link = card.querySelector(CHANNEL_LINK)?.getAttribute("href");
+  const handle = /@[^/?]+/.exec(link)?.[0];
+  return id && title ? { id, title, channel, handle } : null;
 }
 
-// Returns the next source to check, or null if no check remains or is available.
-function getNextSource(id) {
-  return SOURCES.find((s) => s.isNeeded() && !s.results.has(id) && !isPaused(s)) ?? null;
+// Returns the sources that can still give data for this video.
+function getMissingSources(cardData) {
+  return SOURCES.filter(
+    (s) => s.isNeeded(cardData) && !s.results.has(cardData.id) && !isPaused(s),
+  );
 }
 
 function findNames(level, names, values) {
@@ -293,18 +339,19 @@ function findNames(level, names, values) {
 }
 
 // Returns the list that decides, with the reasons, or null.
-// The filters go from general to specific, and the transcript is last because it needs one more
-// request. The whitelist wins, but a channel rule wins over all others.
-function decide(id, title, video) {
+// The transcript is last because it needs a request for each video.
+// The whitelist wins, but a channel rule wins over all others.
+function decide({ id, title, channel, handle }) {
+  const { category } = player.results.get(id) ?? {};
+  const { description = "", ...owner } = about.results.get(id) ?? {};
   const findChannels = (list) =>
-    findNames("channel", channels[list], [video?.channel, video?.handle]);
+    findNames("channel", channels[list], [channel, handle, owner.channel, owner.handle]);
   const findOthers = (list) => {
-    const tags = list === "whitelist" ? whitelist : phrases;
+    const words = list === "whitelist" ? whitelist : phrases;
     return [
-      ...findNames("category", categories[list], [video?.category]),
-      ...(isOn("title") ? findReasons(tags, "title", title) : []),
-      ...(isOn("tags") ? findReasons(tags, "video tag", video?.tags ?? "") : []),
-      ...(isOn("description") ? findReasons(tags, "description", video?.description ?? "") : []),
+      ...findNames("category", categories[list], [category]),
+      ...(isOn("title") ? findReasons(words, "title", title) : []),
+      ...(isOn("description") ? findReasons(words, "description", description) : []),
     ];
   };
   const findInTranscript = (list) =>
@@ -318,16 +365,6 @@ function decide(id, title, video) {
   return null;
 }
 
-// Tells if the video details can change a decision that uses only the title.
-function canChange({ list }) {
-  if (list === "whitelist") return isOn("channel") && channels.blacklist.length > 0;
-  return (
-    (isOn("channel") && channels.whitelist.length > 0) ||
-    (isOn("category") && categories.whitelist.length > 0) ||
-    ((isOn("tags") || isOn("description")) && whitelist.length > 0)
-  );
-}
-
 // Returns the attribute values for a card. null removes the attribute.
 function checkCard(card) {
   const visible = { state: null, step: null };
@@ -335,11 +372,12 @@ function checkCard(card) {
   if (!cardData) return visible;
   const { id, title } = cardData;
 
-  const video = details.results.get(id);
-  const decision = decide(id, title, video);
-  const source = getNextSource(id);
-  const waitForDetails = decision && source === details && canChange(decision);
-  if (decision && (!waitForDetails || timedOut.has(id))) {
+  const decision = decide(cardData);
+  const missing = getMissingSources(cardData);
+  // No data can change a channel decision.
+  const isFinal = decision?.reasons[0].startsWith("channel: ");
+  const source = decision ? !isFinal && missing.find((s) => s.canChange(decision)) : missing[0];
+  if (decision && (!source || timedOut.has(id))) {
     writeLog(id, title, decision.list, decision.reasons);
     return decision.list === "whitelist" ? visible : { state: "blocked", step: null };
   }
@@ -348,9 +386,7 @@ function checkCard(card) {
   request(source, id);
   startTimeLimit(id);
   if (timedOut.has(id)) return visible;
-  if (source === details) return { state: "checking", step: "Checking video details" };
-  const waiting = transcripts.queue.includes(id);
-  return { state: "checking", step: waiting ? "Waiting for transcript" : "Checking transcript" };
+  return { state: "checking", step: source.queue.includes(id) ? "Waiting" : source.step };
 }
 
 function setAttribute(card, name, value) {

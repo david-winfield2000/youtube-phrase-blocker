@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "YouTube Phrase Blocker",
-  "version": "0.11.0",
-  "description": "Hides YouTube videos by phrase, channel, or category. Checks titles, tags, descriptions, and transcripts.",
+  "version": "0.14.0",
+  "description": "Hides YouTube videos by phrase, channel, or category. Checks titles, descriptions, and transcripts.",
   "permissions": ["storage"],
   "action": { "default_title": "YouTube Phrase Blocker", "default_popup": "popup.html" },
   "content_scripts": [

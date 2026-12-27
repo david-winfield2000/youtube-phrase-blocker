@@ -36,7 +36,6 @@
     <div id="columns">
       <nav>
         <button data-panel="phrases">Phrases</button>
-        <button data-panel="transcripts">Transcripts<small data-off="transcript">Off</small></button>
         <button data-panel="channels">Channels<small data-off="channel">Off</small></button>
         <button data-panel="categories">Categories<small data-off="category">Off</small></button>
         <button data-panel="log">Global log</button>
@@ -46,22 +45,7 @@
         <h2>Phrases</h2>
         <div data-lists="phrases"></div>
         <section>
-          <h3>Enabled filters</h3>
-          <label class="setting">Title<input data-level="title" type="checkbox" role="switch" /></label>
-          <label class="setting">Video tags<input data-level="tags" type="checkbox" role="switch" /></label>
-          <label class="setting">Description<input data-level="description" type="checkbox" role="switch" /></label>
-        </section>
-        <details data-source="phrases">
-          <summary></summary>
-          <ul class="videos"></ul>
-        </details>
-      </main>
-
-      <main id="transcripts" hidden>
-        <h2>Transcripts</h2>
-        <p>Counts how many times a video mentions your phrases.</p>
-        <section>
-          <h3>Mentions needed, by video length</h3>
+          <h3>Mentions needed in the transcript, by video length</h3>
           <label class="setting">5 minutes or less<input data-mentions="upTo5" type="number" min="1" max="999" required /></label>
           <label class="setting">5–10 minutes<input data-mentions="upTo10" type="number" min="1" max="999" required /></label>
           <label class="setting">10–30 minutes<input data-mentions="upTo30" type="number" min="1" max="999" required /></label>
@@ -69,9 +53,11 @@
         </section>
         <section>
           <h3>Enabled filters</h3>
+          <label class="setting">Title<input data-level="title" type="checkbox" role="switch" /></label>
+          <label class="setting">Description<input data-level="description" type="checkbox" role="switch" /></label>
           <label class="setting">Transcript<input data-level="transcript" type="checkbox" role="switch" /></label>
         </section>
-        <details data-source="transcripts">
+        <details data-source="phrases">
           <summary></summary>
           <ul class="videos"></ul>
         </details>
@@ -93,7 +79,7 @@
 
       <main id="categories" hidden>
         <h2>Categories</h2>
-        <p>YouTube gives each video one category.</p>
+        <p>YouTube often refuses to send the category. Then these rules have no effect for 30 minutes.</p>
         <div data-lists="categories"></div>
         <section>
           <h3>Enabled filters</h3>
