@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "YouTube Phrase Blocker",
+  "version": "0.3.0",
+  "description": "Hides YouTube videos when the title, tags, description, or transcript contains a blocked phrase.",
+  "permissions": ["storage"],
+  "action": { "default_title": "YouTube Phrase Blocker", "default_popup": "popup.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["content.js"],
+      "css": ["content.css"],
+      "run_at": "document_start"
+    }
+  ],
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "youtube-phrase-blocker@local",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  }
+}

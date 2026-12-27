@@ -1,0 +1,23 @@
+[data-phrase-blocker="checking"] {
+  position: relative !important;
+  background: rgba(128, 128, 128, 0.15) !important;
+  border-radius: 12px;
+}
+[data-phrase-blocker="checking"] > * {
+  visibility: hidden !important;
+}
+[data-phrase-blocker="checking"]::after {
+  content: attr(data-phrase-blocker-step);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  color: var(--yt-spec-text-secondary, #888);
+  font: 500 13px/1.4 system-ui, sans-serif;
+  text-align: center;
+}
+[data-phrase-blocker="blocked"] {
+  display: none !important;
+}
