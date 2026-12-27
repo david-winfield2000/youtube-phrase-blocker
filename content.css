@@ -21,3 +21,20 @@
 [data-phrase-blocker="blocked"] {
   display: none !important;
 }
+
+/* Shorts: shelves, single videos, and the links in the menu. */
+[data-phrase-blocker-no-shorts]
+  :is(
+    ytd-reel-shelf-renderer,
+    grid-shelf-view-model:has(ytm-shorts-lockup-view-model),
+    ytd-rich-section-renderer:has(ytm-shorts-lockup-view-model),
+    ytd-rich-item-renderer:has(ytm-shorts-lockup-view-model),
+    ytm-shorts-lockup-view-model,
+    ytd-video-renderer:has(a#thumbnail[href^="/shorts/"]),
+    ytd-grid-video-renderer:has(a#thumbnail[href^="/shorts/"]),
+    yt-lockup-view-model:has(a[href^="/shorts/"]),
+    ytd-guide-entry-renderer:has(a[title="Shorts"]),
+    ytd-mini-guide-entry-renderer:has(a[title="Shorts"])
+  ) {
+  display: none !important;
+}

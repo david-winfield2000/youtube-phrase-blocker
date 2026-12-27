@@ -38,6 +38,7 @@
         <button data-panel="phrases">Phrases</button>
         <button data-panel="channels">Channels<small data-off="channel">Off</small></button>
         <button data-panel="categories">Categories<small data-off="category">Off</small></button>
+        <button data-panel="shorts">Shorts</button>
         <button data-panel="log">Global log</button>
       </nav>
 
@@ -89,6 +90,12 @@
           <summary></summary>
           <ul class="videos"></ul>
         </details>
+      </main>
+
+      <main id="shorts" hidden>
+        <h2>Shorts</h2>
+        <p>Hides all Shorts, and the Shorts link in the menu. The other rules have no effect on this.</p>
+        <label class="setting">Block Shorts<input id="block-shorts" type="checkbox" role="switch" /></label>
       </main>
 
       <main id="log" hidden>

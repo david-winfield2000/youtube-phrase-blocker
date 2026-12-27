@@ -210,7 +210,7 @@ function renderLog(allVideos) {
 
 async function render() {
   const stored = await storage.get(null);
-  const { enabled = true, levels = {}, aboutError, detailsError, transcriptError } = stored;
+  const { enabled = true, blockShorts = false, levels = {}, aboutError, detailsError, transcriptError } = stored;
   const videos = getVideos(stored);
   const isOn = (level) => levels[level] !== false;
   renderStatus(enabled, videos, [
@@ -218,6 +218,7 @@ async function render() {
     ["Categories", detailsError],
     ["Transcripts", transcriptError],
   ]);
+  $("block-shorts").checked = blockShorts;
   for (const config of LISTS) config.render(stored, videos);
   for (const box of $$("[data-level]")) box.checked = isOn(box.dataset.level);
   for (const label of $$("[data-off]")) label.hidden = isOn(label.dataset.off);
@@ -241,6 +242,9 @@ for (const button of $$("[data-log]")) {
 $("show-all").addEventListener("click", () => showLog(logList));
 
 $("enabled").addEventListener("change", () => storage.set({ enabled: $("enabled").checked }));
+$("block-shorts").addEventListener("change", () =>
+  storage.set({ blockShorts: $("block-shorts").checked }),
+);
 
 for (const box of $$("[data-level]")) {
   box.addEventListener("change", async () => {

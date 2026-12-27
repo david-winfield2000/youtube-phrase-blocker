@@ -17,6 +17,7 @@ const CHANNEL_LINK = 'a[href^="/@"]'; // only in search
 
 const ATTRIBUTE = "data-phrase-blocker";
 const STEP_ATTRIBUTE = "data-phrase-blocker-step"; // text in the grey box
+const SHORTS_ATTRIBUTE = "data-phrase-blocker-no-shorts"; // on <html>; content.css hides the Shorts
 const TIME_LIMIT_MS = 10 * 1000; // after this, show the video
 
 // The requests that the YouTube page itself sends. They are not an official API.
@@ -42,6 +43,7 @@ let categories = { whitelist: [], blacklist: [] };
 let levels = {}; // filter -> false if it is off
 let mentions = MENTION_DEFAULTS; // necessary number for each video length
 let enabled = true;
+let blockShorts = false;
 let scanPlanned = false;
 const timedOut = new Set(); // video IDs
 const nearby = new WeakSet(); // cards on the screen, or near it
@@ -426,6 +428,10 @@ function planScan() {
   requestAnimationFrame(scan); // before the next paint, so that no card flashes
 }
 
+function applyShorts() {
+  document.documentElement.toggleAttribute(SHORTS_ATTRIBUTE, enabled && blockShorts);
+}
+
 function setRules(stored) {
   phrases = (stored.phrases ?? []).map(compile);
   whitelist = (stored.whitelist ?? []).map(compile);
@@ -447,6 +453,8 @@ const RULE_KEYS = [
 
 browser.storage.onChanged.addListener((changes) => {
   if (changes.enabled) enabled = changes.enabled.newValue ?? true;
+  if (changes.blockShorts) blockShorts = changes.blockShorts.newValue ?? false;
+  applyShorts();
   for (const source of SOURCES) {
     if (changes[source.errorKey]) source.error = changes[source.errorKey].newValue ?? null;
   }
@@ -459,6 +467,8 @@ browser.storage.onChanged.addListener((changes) => {
 });
 browser.storage.local.get(null).then((stored) => {
   enabled = stored.enabled ?? true;
+  blockShorts = stored.blockShorts ?? false;
+  applyShorts();
   for (const source of SOURCES) source.error = stored[source.errorKey] ?? null;
   setRules(stored);
 
