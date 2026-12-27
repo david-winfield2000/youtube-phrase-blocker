@@ -15,45 +15,33 @@ const TITLE = "h3";
 
 const ATTRIBUTE = "data-phrase-blocker";
 const STEP_ATTRIBUTE = "data-phrase-blocker-step"; // text in the grey box
-const API = "https://www.googleapis.com/youtube/v3/videos";
-const MUSIC_CATEGORY = "10";
-const BATCH_SIZE = 50; // API maximum
-const BATCH_DELAY_MS = 200;
 const TIME_LIMIT_MS = 10 * 1000; // after this, show the video
-const PAUSE_MS = 5 * 60 * 1000;
 
-// The request that the "Show transcript" button sends. It is not an official API.
-const TRANSCRIPT_URL = "https://www.youtube.com/youtubei/v1/get_panel?prettyPrint=false";
-const TRANSCRIPT_PANEL = "PAmodern_transcript_view";
+// The requests that the YouTube page itself sends. They are not an official API.
+const API = "https://www.youtube.com/youtubei/v1/";
 const FALLBACK_CLIENT_VERSION = "2.20261222.00.00";
-const COUNTS_KEY = "matches:"; // storage key prefix for the number of matches
-const MIN_TRANSCRIPT_MATCHES = 3;
-const MIN_SHORT_VIDEO_MATCHES = 2;
-const SHORT_VIDEO_SECONDS = 10 * 60;
-const MAX_TRANSCRIPT_REQUESTS = 2;
-const TRANSCRIPT_PAUSE_MS = 30 * 60 * 1000;
+const TRANSCRIPT_PANEL = "PAmodern_transcript_view";
+const MAX_REQUESTS = 2; // at the same time, for each source
+const PAUSE_MS = 30 * 60 * 1000;
 const BLOCK_STATUSES = [0, 403, 429]; // 0 is a redirect to the "sorry" page
 const MAX_FAILED_VIDEOS = 3; // in sequence, before a pause
+
+const VIDEO_KEY = "info:"; // storage key prefix for the video details
+const COUNTS_KEY = "matches:"; // storage key prefix for the number of matches
+// popup.js has the same defaults.
+const MENTION_DEFAULTS = { upTo5: 2, upTo10: 2, upTo30: 3, over30: 5 }; // video length in minutes
 
 let phrases = []; // blacklist: [{ text, regex }]
 let whitelist = []; // [{ text, regex }]
 let allTags = []; // the two lists together, to count matches in transcripts
-let allowMusic = true;
+let channels = { whitelist: [], blacklist: [] }; // names or @handles
+let categories = { whitelist: [], blacklist: [] };
+let levels = {}; // filter -> false if it is off
+let mentions = MENTION_DEFAULTS; // necessary number for each video length
 let enabled = true;
 let scanPlanned = false;
-let apiKey = "";
-let apiError = null; // { message, until }
-let batchTimer = null;
-const queue = new Set(); // video IDs that wait for a request
-const requested = new Set(); // video IDs
 const timedOut = new Set(); // video IDs
-const details = new Map(); // video ID -> { isMusic, tags, description }
-let transcriptError = null; // { message, until }
-let activeTranscripts = 0;
-let failedVideos = 0;
-const transcriptQueue = []; // video IDs
-const transcriptRequested = new Set(); // video IDs
-const transcriptCounts = new Map(); // video ID -> { counts: { phrase: number }, seconds }
+const nearby = new WeakSet(); // cards on the screen, or near it
 const timers = new Set(); // video IDs with a time limit
 const logged = new Map(); // video ID -> reasons already written
 
@@ -93,72 +81,6 @@ function writeLog(id, title, list, reasons) {
   browser.storage.local.set({ [`log:${id}`]: { title, list, reasons, date: Date.now() } });
 }
 
-async function fetchDetails(ids) {
-  const query = new URLSearchParams({
-    part: "snippet",
-    fields: "items(id,snippet(categoryId,description,tags))",
-    id: ids.join(),
-  });
-  const response = await fetch(`${API}?${query}`, {
-    credentials: "omit",
-    headers: { "X-Goog-Api-Key": apiKey },
-  });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error?.message ?? `HTTP ${response.status}`);
-  return new Map(
-    body.items.map(({ id, snippet }) => [
-      id,
-      {
-        isMusic: snippet.categoryId === MUSIC_CATEGORY,
-        tags: (snippet.tags ?? []).join(", "), // the comma prevents a match across two tags
-        description: snippet.description ?? "",
-      },
-    ]),
-  );
-}
-
-async function runBatch(ids) {
-  const stored = await browser.storage.local.get(ids.map((id) => `video:${id}`));
-  const missing = [];
-  for (const id of ids) {
-    const video = stored[`video:${id}`];
-    if (video) details.set(id, video);
-    else missing.push(id);
-  }
-  if (missing.length) {
-    const key = apiKey;
-    try {
-      const found = await fetchDetails(missing);
-      if (apiError) browser.storage.local.remove("apiError"); // it works again
-      for (const id of missing) details.set(id, found.get(id) ?? { isMusic: false, tags: "", description: "" });
-      browser.storage.local.set(
-        Object.fromEntries([...found].map(([id, video]) => [`video:${id}`, video])),
-      );
-    } catch (error) {
-      for (const id of missing) requested.delete(id); // try again after the pause
-      if (key === apiKey) {
-        apiError = { message: error.message, until: Date.now() + PAUSE_MS };
-        browser.storage.local.set({ apiError });
-      }
-    }
-  }
-  planScan();
-}
-
-function sendQueue() {
-  batchTimer = null;
-  const ids = [...queue];
-  queue.clear();
-  for (let i = 0; i < ids.length; i += BATCH_SIZE) runBatch(ids.slice(i, i + BATCH_SIZE));
-}
-
-function requestDetails(id) {
-  if (requested.has(id)) return;
-  requested.add(id);
-  queue.add(id);
-  batchTimer ??= setTimeout(sendQueue, BATCH_DELAY_MS);
-}
-
 function startTimeLimit(id) {
   if (timers.has(id)) return;
   timers.add(id);
@@ -168,18 +90,17 @@ function startTimeLimit(id) {
   }, TIME_LIMIT_MS);
 }
 
-async function fetchTranscript(id) {
+async function callYouTube(endpoint, body) {
   const clientVersion =
     window.wrappedJSObject?.ytcfg?.get("INNERTUBE_CLIENT_VERSION") ?? FALLBACK_CLIENT_VERSION;
-  const response = await fetch(TRANSCRIPT_URL, {
+  const response = await fetch(`${API}${endpoint}?prettyPrint=false`, {
     method: "POST",
-    credentials: "omit", // not connected to the user's account
+    credentials: "omit", // not connected to the user's account, so no effect on the feed
     redirect: "manual",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       context: { client: { clientName: "WEB", clientVersion, hl: "en" } },
-      panelId: TRANSCRIPT_PANEL,
-      params: btoa(`\xaa\x09\x0f\x0a\x0b${id}\x18\x04`), // protobuf that contains the video ID
+      ...body,
     }),
   });
   if (!response.ok) {
@@ -187,9 +108,39 @@ async function fetchTranscript(id) {
     error.isBlock = BLOCK_STATUSES.includes(response.status);
     throw error;
   }
+  return response.text();
+}
+
+async function fetchDetails(id) {
+  const { videoDetails, microformat, playabilityStatus } = JSON.parse(
+    await callYouTube("player", { videoId: id }),
+  );
+  // Ignore the playability status if there are details: it applies only to playback.
+  if (!videoDetails) {
+    const error = new Error(playabilityStatus?.reason ?? "YouTube sent no video details");
+    error.noRetry = true; // the answer would be the same
+    throw error;
+  }
+  const { category = "", ownerProfileUrl = "" } = microformat?.playerMicroformatRenderer ?? {};
+  const video = {
+    category, // the English name, because the request uses hl: "en"
+    channel: videoDetails.author ?? "",
+    handle: /@[^/]+$/.exec(ownerProfileUrl)?.[0] ?? "",
+    tags: (videoDetails.keywords ?? []).join(", "), // the comma prevents a match across two tags
+    description: videoDetails.shortDescription ?? "",
+  };
+  browser.storage.local.set({ [VIDEO_KEY + id]: video });
+  return video;
+}
+
+async function fetchTranscript(id) {
+  const response = await callYouTube("get_panel", {
+    panelId: TRANSCRIPT_PANEL,
+    params: btoa(`\xaa\x09\x0f\x0a\x0b${id}\x18\x04`), // protobuf that contains the video ID
+  });
   const segments = [];
   let seconds = 0; // start of the last segment, which is almost the video length
-  JSON.parse(await response.text(), (key, value) => {
+  JSON.parse(response, (key, value) => {
     if (key === "transcriptSegmentViewModel" && value.simpleText) {
       segments.push(value.simpleText);
       seconds = (value.timestamp ?? "0").split(":").reduce((total, n) => total * 60 + Number(n), 0);
@@ -197,76 +148,127 @@ async function fetchTranscript(id) {
     return value;
   });
   // Remove notes such as "[music]", because they can split a phrase.
-  return { text: segments.join(" ").replace(/\[[^\]]*\]/g, " "), seconds };
+  const text = segments.join(" ").replace(/\[[^\]]*\]/g, " ");
+  const counts = Object.fromEntries(
+    allTags.map((p) => [p.text, text.match(new RegExp(p.regex, "giu"))?.length ?? 0]),
+  );
+  const result = { counts, seconds };
+  // Do not store an empty result: YouTube can add a transcript later.
+  if (text) browser.storage.local.set({ [COUNTS_KEY + id]: result });
+  return result;
 }
 
+function makeSource(properties) {
+  return {
+    ...properties,
+    error: null, // { message, until }
+    active: 0,
+    failedVideos: 0,
+    queue: [], // video IDs
+    requested: new Set(), // video IDs
+    results: new Map(), // video ID -> result
+  };
+}
+
+const details = makeSource({
+  errorKey: "detailsError",
+  storageKey: VIDEO_KEY,
+  load: fetchDetails, // -> { category, channel, handle, tags, description }
+  isNeeded: () =>
+    (isOn("category") && hasNames(categories)) ||
+    (isOn("channel") && hasNames(channels)) ||
+    ((isOn("tags") || isOn("description")) && allTags.length > 0),
+  isComplete: () => true,
+  empty: { category: "", channel: "", handle: "", tags: "", description: "" },
+});
+const transcripts = makeSource({
+  errorKey: "transcriptError",
+  storageKey: COUNTS_KEY,
+  load: fetchTranscript, // -> { counts: { phrase: number }, seconds }
+  // Without a blacklist phrase, a transcript cannot hide a video.
+  isNeeded: () => isOn("transcript") && phrases.length > 0,
+  isComplete: ({ counts }) => allTags.every((p) => p.text in counts),
+  empty: { counts: {}, seconds: 0 },
+});
+const SOURCES = [details, transcripts];
+
+const isOn = (level) => levels[level] !== false;
+const hasNames = ({ whitelist, blacklist }) => whitelist.length + blacklist.length > 0;
+const isPaused = (source) => Date.now() < source.error?.until;
+
 // YouTube sometimes rejects a good request, so try one more time.
-async function fetchTranscriptWithRetry(id) {
+async function loadWithRetry(source, id) {
   try {
-    return await fetchTranscript(id);
+    return await source.load(id);
   } catch (error) {
-    if (error.isBlock) throw error;
-    return fetchTranscript(id);
+    if (error.isBlock || error.noRetry) throw error;
+    return source.load(id);
   }
 }
 
-async function checkTranscript(id) {
-  const key = COUNTS_KEY + id;
-  const current = allTags;
+async function check(source, id) {
+  // resetSource replaces these, so a result for old lists has no effect.
+  const { requested, results } = source;
+  const key = source.storageKey + id;
   let result = (await browser.storage.local.get(key))[key];
-  if (!result || !current.every((p) => p.text in result.counts)) {
-    if (Date.now() < transcriptError?.until) {
-      transcriptRequested.delete(id);
+  if (!result || !source.isComplete(result)) {
+    if (isPaused(source)) {
+      requested.delete(id); // try again after the pause
       return;
     }
     try {
-      const { text, seconds } = await fetchTranscriptWithRetry(id);
-      failedVideos = 0;
-      if (transcriptError) browser.storage.local.remove("transcriptError"); // it works again
-      const counts = Object.fromEntries(
-        current.map((p) => [p.text, text.match(new RegExp(p.regex, "giu"))?.length ?? 0]),
-      );
-      result = { counts, seconds };
-      // Do not store an empty result: YouTube can add a transcript later.
-      if (text) browser.storage.local.set({ [key]: result });
+      result = await loadWithRetry(source, id);
+      source.failedVideos = 0;
+      if (source.error) browser.storage.local.remove(source.errorKey); // it works again
     } catch (error) {
-      failedVideos++;
-      if (!error.isBlock && failedVideos < MAX_FAILED_VIDEOS) {
-        result = { counts: {}, seconds: 0 }; // only this video failed, so it passes
-      } else {
-        failedVideos = 0;
-        transcriptRequested.delete(id); // try again after the pause
-        transcriptError = { message: error.message, until: Date.now() + TRANSCRIPT_PAUSE_MS };
-        browser.storage.local.set({ transcriptError });
+      source.failedVideos++;
+      if (error.isBlock || source.failedVideos >= MAX_FAILED_VIDEOS) {
+        source.failedVideos = 0;
+        requested.delete(id); // try again after the pause
+        source.error = { message: error.message, until: Date.now() + PAUSE_MS };
+        browser.storage.local.set({ [source.errorKey]: source.error });
         return;
       }
+      result = source.empty; // only this video failed, so it passes
     }
   }
-  if (current === allTags) transcriptCounts.set(id, result);
+  results.set(id, result);
 }
 
-function runTranscriptQueue() {
-  while (activeTranscripts < MAX_TRANSCRIPT_REQUESTS && transcriptQueue.length) {
-    activeTranscripts++;
-    checkTranscript(transcriptQueue.shift()).finally(() => {
-      activeTranscripts--;
-      runTranscriptQueue();
+function runQueue(source) {
+  while (source.active < MAX_REQUESTS && source.queue.length) {
+    source.active++;
+    check(source, source.queue.shift()).finally(() => {
+      source.active--;
+      runQueue(source);
       planScan();
     });
   }
 }
 
-function requestTranscript(id) {
-  if (transcriptRequested.has(id)) return;
-  transcriptRequested.add(id);
-  transcriptQueue.push(id);
-  runTranscriptQueue();
+function request(source, id) {
+  if (source.requested.has(id)) return;
+  source.requested.add(id);
+  source.queue.push(id);
+  runQueue(source);
+}
+
+function resetSource(source) {
+  source.queue = [];
+  source.requested = new Set();
+  source.results = new Map();
+}
+
+function getLengthRange(minutes) {
+  if (minutes <= 5) return "upTo5";
+  if (minutes <= 10) return "upTo10";
+  return minutes <= 30 ? "upTo30" : "over30";
 }
 
 function findTranscriptReasons(list, id) {
-  if (!transcriptCounts.has(id)) return [];
-  const { counts, seconds } = transcriptCounts.get(id);
-  const minimum = seconds < SHORT_VIDEO_SECONDS ? MIN_SHORT_VIDEO_MATCHES : MIN_TRANSCRIPT_MATCHES;
+  if (!transcripts.results.has(id)) return [];
+  const { counts, seconds } = transcripts.results.get(id);
+  const minimum = mentions[getLengthRange(seconds / 60)];
   return list
     .filter((p) => counts[p.text] >= minimum)
     .map((p) => `transcript (${counts[p.text]}x): "${p.text}"`);
@@ -278,55 +280,76 @@ function readCard(card) {
   return id && title ? { id, title } : null;
 }
 
-function getStep(id) {
-  if (!details.has(id) && apiKey && !(Date.now() < apiError?.until)) return "details";
-  if (!transcriptCounts.has(id) && !(Date.now() < transcriptError?.until)) return "transcript";
-  return null; // no check remains, or the remaining checks are not available
+// Returns the next source to check, or null if no check remains or is available.
+function getNextSource(id) {
+  return SOURCES.find((s) => s.isNeeded() && !s.results.has(id) && !isPaused(s)) ?? null;
 }
 
-// Returns the attribute values for a card. null removes the attribute.
-// At each step, try the whitelist, then the blacklist. The first match decides.
+function findNames(level, names, values) {
+  const found = values.map((value) => value?.toLowerCase());
+  return names
+    .filter((name) => isOn(level) && found.includes(name.toLowerCase()))
+    .map((name) => `${level}: "${name}"`);
+}
+
+// Returns the list that decides, with the reasons, or null.
+// The filters go from general to specific, and the transcript is last because it needs one more
+// request. The whitelist wins, but a channel rule wins over all others.
 function decide(id, title, video) {
-  if (allowMusic && video?.isMusic) {
-    return { list: "whitelist", reasons: ["YouTube category: music"] };
-  }
-  const steps = [
-    (tags) => findReasons(tags, "title", title),
-    (tags) => findReasons(tags, "video tag", video?.tags ?? ""),
-    (tags) => findReasons(tags, "description", video?.description ?? ""),
-    (tags) => findTranscriptReasons(tags, id),
-  ];
-  for (const findStepReasons of steps) {
-    for (const [list, tags] of [["whitelist", whitelist], ["blacklist", phrases]]) {
-      const reasons = findStepReasons(tags);
+  const findChannels = (list) =>
+    findNames("channel", channels[list], [video?.channel, video?.handle]);
+  const findOthers = (list) => {
+    const tags = list === "whitelist" ? whitelist : phrases;
+    return [
+      ...findNames("category", categories[list], [video?.category]),
+      ...(isOn("title") ? findReasons(tags, "title", title) : []),
+      ...(isOn("tags") ? findReasons(tags, "video tag", video?.tags ?? "") : []),
+      ...(isOn("description") ? findReasons(tags, "description", video?.description ?? "") : []),
+    ];
+  };
+  const findInTranscript = (list) =>
+    isOn("transcript") ? findTranscriptReasons(list === "whitelist" ? whitelist : phrases, id) : [];
+  for (const find of [findChannels, findOthers, findInTranscript]) {
+    for (const list of ["whitelist", "blacklist"]) {
+      const reasons = find(list);
       if (reasons.length) return { list, reasons };
     }
   }
   return null;
 }
 
+// Tells if the video details can change a decision that uses only the title.
+function canChange({ list }) {
+  if (list === "whitelist") return isOn("channel") && channels.blacklist.length > 0;
+  return (
+    (isOn("channel") && channels.whitelist.length > 0) ||
+    (isOn("category") && categories.whitelist.length > 0) ||
+    ((isOn("tags") || isOn("description")) && whitelist.length > 0)
+  );
+}
+
+// Returns the attribute values for a card. null removes the attribute.
 function checkCard(card) {
   const visible = { state: null, step: null };
   const cardData = readCard(card);
   if (!cardData) return visible;
   const { id, title } = cardData;
 
-  const video = details.get(id);
+  const video = details.results.get(id);
   const decision = decide(id, title, video);
-  const step = getStep(id);
-  // The music category comes first, so wait for it before a block.
-  const waitForCategory = decision?.list === "blacklist" && allowMusic && step === "details";
-  if (decision && (!waitForCategory || timedOut.has(id))) {
+  const source = getNextSource(id);
+  const waitForDetails = decision && source === details && canChange(decision);
+  if (decision && (!waitForDetails || timedOut.has(id))) {
     writeLog(id, title, decision.list, decision.reasons);
     return decision.list === "whitelist" ? visible : { state: "blocked", step: null };
   }
-  if (!step) return visible;
-  if (step === "details") requestDetails(id);
-  else requestTranscript(id);
+  if (!source) return visible;
+  if (!nearby.has(card) && !timedOut.has(id)) return { state: "checking", step: null };
+  request(source, id);
   startTimeLimit(id);
   if (timedOut.has(id)) return visible;
-  if (step === "details") return { state: "checking", step: "Checking tags and description" };
-  const waiting = transcriptQueue.includes(id);
+  if (source === details) return { state: "checking", step: "Checking video details" };
+  const waiting = transcripts.queue.includes(id);
   return { state: "checking", step: waiting ? "Waiting for transcript" : "Checking transcript" };
 }
 
@@ -336,11 +359,25 @@ function setAttribute(card, name, value) {
   else card.removeAttribute(name);
 }
 
+// Request data only for cards that the user sees or will see soon.
+const cardObserver = new IntersectionObserver(
+  (entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (isIntersecting) nearby.add(target);
+      else nearby.delete(target);
+    }
+    planScan();
+  },
+  { rootMargin: "600px 0px" },
+);
+
 function scan() {
   scanPlanned = false;
-  const active = enabled && phrases.length > 0 && PAGES.includes(location.pathname);
+  const hasRules = phrases.length || channels.blacklist.length || categories.blacklist.length;
+  const active = enabled && hasRules && PAGES.includes(location.pathname);
   for (const card of document.querySelectorAll(CARDS)) {
     if (card.parentElement.closest(CARDS)) continue; // the outer card controls it
+    cardObserver.observe(card); // no effect if it already observes the card
     const { state, step } = active ? checkCard(card) : { state: null, step: null };
     setAttribute(card, ATTRIBUTE, state);
     setAttribute(card, STEP_ATTRIBUTE, step);
@@ -353,39 +390,45 @@ function planScan() {
   requestAnimationFrame(scan); // before the next paint, so that no card flashes
 }
 
-function setLists(blacklistTags = [], whitelistTags = []) {
-  phrases = blacklistTags.map(compile);
-  whitelist = whitelistTags.map(compile);
+function setRules(stored) {
+  phrases = (stored.phrases ?? []).map(compile);
+  whitelist = (stored.whitelist ?? []).map(compile);
   allTags = [...phrases, ...whitelist];
-  transcriptQueue.length = 0;
-  transcriptRequested.clear();
-  transcriptCounts.clear();
+  channels = { whitelist: stored.allowedChannels ?? [], blacklist: stored.blockedChannels ?? [] };
+  categories = {
+    whitelist: stored.allowedCategories ?? [],
+    blacklist: stored.blockedCategories ?? [],
+  };
+  levels = stored.levels ?? {};
+  mentions = { ...MENTION_DEFAULTS, ...stored.mentions };
   planScan();
 }
 
+const RULE_KEYS = [
+  "phrases", "whitelist", "allowedChannels", "blockedChannels",
+  "allowedCategories", "blockedCategories", "levels", "mentions",
+];
+
 browser.storage.onChanged.addListener((changes) => {
   if (changes.enabled) enabled = changes.enabled.newValue ?? true;
-  if (changes.apiKey) apiKey = changes.apiKey.newValue ?? "";
-  if (changes.apiError) apiError = changes.apiError.newValue ?? null;
-  if (changes.transcriptError) transcriptError = changes.transcriptError.newValue ?? null;
-  if (changes.allowMusic) allowMusic = changes.allowMusic.newValue ?? true;
-  if (changes.phrases || changes.whitelist) {
-    browser.storage.local
-      .get(["phrases", "whitelist"])
-      .then((stored) => setLists(stored.phrases, stored.whitelist));
-  } else if (changes.apiKey || changes.enabled || changes.allowMusic) planScan();
+  for (const source of SOURCES) {
+    if (changes[source.errorKey]) source.error = changes[source.errorKey].newValue ?? null;
+  }
+  if (RULE_KEYS.some((key) => changes[key])) {
+    browser.storage.local.get(RULE_KEYS).then((stored) => {
+      setRules(stored);
+      if (changes.phrases || changes.whitelist) resetSource(transcripts); // count again
+    });
+  } else if (changes.enabled) planScan();
 });
 browser.storage.local.get(null).then((stored) => {
   enabled = stored.enabled ?? true;
-  apiKey = stored.apiKey ?? "";
-  apiError = stored.apiError ?? null;
-  transcriptError = stored.transcriptError ?? null;
-  allowMusic = stored.allowMusic ?? true;
-  setLists(stored.phrases, stored.whitelist);
+  for (const source of SOURCES) source.error = stored[source.errorKey] ?? null;
+  setRules(stored);
 
-  // Remove data that older versions stored in a different format.
+  // Remove data that only older versions used.
   const old = Object.keys(stored).filter((key) =>
-    /^(description|details|transcript|counts):/.test(key),
+    /^((description|details|transcript|counts|video):|(apiKey|apiError|allowMusic|transcriptSettings)$)/.test(key),
   );
   if (old.length) browser.storage.local.remove(old);
 });

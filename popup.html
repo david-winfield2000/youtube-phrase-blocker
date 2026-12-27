@@ -10,51 +10,114 @@
     <template id="delete-icon">
       <svg viewBox="0 0 10 10" width="8" height="8" aria-hidden="true"><path d="M1 1l8 8M9 1l-8 8" /></svg>
     </template>
+    <template id="list-template">
+      <section class="list">
+        <h3></h3>
+        <form>
+          <input autocomplete="off" />
+          <select>
+            <option value="" disabled selected hidden>Select a category</option>
+          </select>
+          <button class="primary">Add</button>
+        </form>
+        <p class="message" role="status"></p>
+        <ul class="chips"></ul>
+      </section>
+    </template>
 
     <header>
       <div>
         <h1>Phrase Blocker</h1>
         <p id="status" role="status"></p>
       </div>
-      <button id="open-settings" class="quiet">Settings</button>
-      <input id="enabled" type="checkbox" role="switch" aria-label="Filter on" title="Turn the filter on or off" />
+      <input id="enabled" type="checkbox" role="switch" aria-label="Plugin on" title="Turn the plugin on or off" />
     </header>
 
-    <main id="main-view">
-      <div id="lists">
-        <button id="show-phrases">Blacklist</button>
-        <button id="show-whitelist">Whitelist</button>
-      </div>
-      <form id="add">
-        <input id="phrase" autocomplete="off" autofocus />
-        <button class="primary">Add</button>
-      </form>
-      <p id="message" role="status"></p>
-      <ul id="phrases" class="chips"></ul>
-      <label id="music-row" hidden>
-        <span>Always show music<small>Uses the YouTube category</small></span>
-        <input id="allow-music" type="checkbox" role="switch" />
-      </label>
-      <div class="row">
-        <h2 id="log-title"></h2>
-        <button id="show-all" class="quiet" hidden>Show all</button>
-        <button id="clear" class="quiet">Clear</button>
-      </div>
-      <ul id="log"></ul>
-    </main>
+    <div id="columns">
+      <nav>
+        <button data-panel="phrases">Phrases</button>
+        <button data-panel="transcripts">Transcripts<small data-off="transcript">Off</small></button>
+        <button data-panel="channels">Channels<small data-off="channel">Off</small></button>
+        <button data-panel="categories">Categories<small data-off="category">Off</small></button>
+        <button data-panel="log">Global log</button>
+      </nav>
 
-    <main id="settings-view" hidden>
-      <div class="row">
-        <h2>YouTube API key</h2>
-        <button id="close-settings" class="quiet">Done</button>
-      </div>
-      <form id="key-form">
-        <input id="key" type="password" autocomplete="off" aria-label="YouTube API key" />
-        <button class="primary">Save</button>
-      </form>
-      <p id="key-result" role="status"></p>
-      <p>The key is necessary to check video tags, descriptions, and the music category. It stays in this browser and is sent only to Google.</p>
-      <p>To remove the key, save an empty field.</p>
-    </main>
+      <main id="phrases">
+        <h2>Phrases</h2>
+        <div data-lists="phrases"></div>
+        <section>
+          <h3>Enabled filters</h3>
+          <label class="setting">Title<input data-level="title" type="checkbox" role="switch" /></label>
+          <label class="setting">Video tags<input data-level="tags" type="checkbox" role="switch" /></label>
+          <label class="setting">Description<input data-level="description" type="checkbox" role="switch" /></label>
+        </section>
+        <details data-source="phrases">
+          <summary></summary>
+          <ul class="videos"></ul>
+        </details>
+      </main>
+
+      <main id="transcripts" hidden>
+        <h2>Transcripts</h2>
+        <p>Counts how many times a video mentions your phrases.</p>
+        <section>
+          <h3>Mentions needed, by video length</h3>
+          <label class="setting">5 minutes or less<input data-mentions="upTo5" type="number" min="1" max="999" required /></label>
+          <label class="setting">5–10 minutes<input data-mentions="upTo10" type="number" min="1" max="999" required /></label>
+          <label class="setting">10–30 minutes<input data-mentions="upTo30" type="number" min="1" max="999" required /></label>
+          <label class="setting">More than 30 minutes<input data-mentions="over30" type="number" min="1" max="999" required /></label>
+        </section>
+        <section>
+          <h3>Enabled filters</h3>
+          <label class="setting">Transcript<input data-level="transcript" type="checkbox" role="switch" /></label>
+        </section>
+        <details data-source="transcripts">
+          <summary></summary>
+          <ul class="videos"></ul>
+        </details>
+      </main>
+
+      <main id="channels" hidden>
+        <h2>Channels</h2>
+        <p>Type the full name or the @handle. A channel rule wins over all other rules.</p>
+        <div data-lists="channels"></div>
+        <section>
+          <h3>Enabled filters</h3>
+          <label class="setting">Channel<input data-level="channel" type="checkbox" role="switch" /></label>
+        </section>
+        <details data-source="channels">
+          <summary></summary>
+          <ul class="videos"></ul>
+        </details>
+      </main>
+
+      <main id="categories" hidden>
+        <h2>Categories</h2>
+        <p>YouTube gives each video one category.</p>
+        <div data-lists="categories"></div>
+        <section>
+          <h3>Enabled filters</h3>
+          <label class="setting">Category<input data-level="category" type="checkbox" role="switch" /></label>
+        </section>
+        <details data-source="categories">
+          <summary></summary>
+          <ul class="videos"></ul>
+        </details>
+      </main>
+
+      <main id="log" hidden>
+        <h2>Global log</h2>
+        <div class="tabs">
+          <button data-log="blacklist">Blocked</button>
+          <button data-log="whitelist">Always shown</button>
+        </div>
+        <div class="row">
+          <h3 id="log-title"></h3>
+          <button id="show-all" class="quiet">Show all</button>
+          <button id="clear" class="quiet">Clear</button>
+        </div>
+        <ul class="videos"></ul>
+      </main>
+    </div>
   </body>
 </html>
