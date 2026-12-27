@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouTube Phrase Blocker",
-  "version": "0.3.0",
+  "version": "0.7.0",
   "description": "Hides YouTube videos when the title, tags, description, or transcript contains a blocked phrase.",
   "permissions": ["storage"],
   "action": { "default_title": "YouTube Phrase Blocker", "default_popup": "popup.html" },

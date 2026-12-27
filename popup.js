@@ -4,6 +4,19 @@ const MAX_LOG_ROWS = 100;
 const DATE_FORMAT = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
 const storage = browser.storage.local;
 const $ = (id) => document.getElementById(id);
+const LISTS = {
+  phrases: {
+    category: "blacklist",
+    placeholder: "Block: ai, chatgpt, elon musk",
+    log: "Blocked",
+  },
+  whitelist: {
+    category: "whitelist",
+    placeholder: "Always show: lofi, minecraft",
+    log: "Allowed",
+  },
+};
+let list = "phrases"; // the list on the screen; "phrases" is the blacklist
 let selected = null; // tag that filters the log
 
 function make(tag, text, properties = {}) {
@@ -12,8 +25,8 @@ function make(tag, text, properties = {}) {
 
 const hasTag = (video, tag) => video.reasons.some((reason) => reason.endsWith(`: "${tag}"`));
 
-async function getPhrases() {
-  return (await storage.get("phrases")).phrases ?? [];
+async function getTags(key) {
+  return (await storage.get(key))[key] ?? [];
 }
 
 function showMessage(text, undo) {
@@ -21,18 +34,18 @@ function showMessage(text, undo) {
   if (undo) $("message").append(" ", make("button", "Undo", { className: "quiet", onclick: undo }));
 }
 
-async function addPhrases(list) {
-  const phrases = await getPhrases();
-  const added = [...new Set(list)].filter((phrase) => !phrases.includes(phrase));
-  if (added.length) await storage.set({ phrases: [...phrases, ...added] });
+async function addTags(key, newTags) {
+  const tags = await getTags(key);
+  const added = [...new Set(newTags)].filter((tag) => !tags.includes(tag));
+  if (added.length) await storage.set({ [key]: [...tags, ...added] });
   return added;
 }
 
-async function deletePhrase(phrase) {
-  if (selected === phrase) selected = null;
-  await storage.set({ phrases: (await getPhrases()).filter((p) => p !== phrase) });
-  showMessage(`Deleted "${phrase}".`, async () => {
-    await addPhrases([phrase]);
+async function deleteTag(key, tag) {
+  if (selected === tag) selected = null;
+  await storage.set({ [key]: (await getTags(key)).filter((t) => t !== tag) });
+  showMessage(`Deleted "${tag}".`, async () => {
+    await addTags(key, [tag]);
     showMessage("");
     $("phrase").focus();
   });
@@ -58,28 +71,42 @@ function renderStatus(enabled, apiKey, apiError, transcriptError) {
   $("key").placeholder = apiKey ? "Key saved" : "Paste your key";
 }
 
-function renderPhrases(phrases, videos) {
-  const items = [...phrases].sort((a, b) => a.localeCompare(b)).map((phrase) => {
-    const count = videos.filter((video) => hasTag(video, phrase)).length;
-    const item = make("li", "", { className: phrase === selected ? "selected" : "" });
-    const tag = make("button", phrase, {
-      className: "tag",
-      title: `Show videos blocked by "${phrase}"`,
-      ariaPressed: String(phrase === selected),
-      onclick: () => {
-        selected = phrase === selected ? null : phrase;
-        render();
-      },
-    });
-    tag.append(make("span", count));
-    const remove = make("button", "", {
-      className: "delete",
-      title: "Delete",
-      ariaLabel: `Delete ${phrase}`,
-      onclick: () => deletePhrase(phrase),
-    });
-    remove.append($("delete-icon").content.cloneNode(true));
-    item.append(tag, remove);
+function makeDeleteButton(phrase, onclick) {
+  const button = make("button", "", {
+    className: "delete",
+    title: "Delete",
+    ariaLabel: `Delete ${phrase}`,
+    onclick,
+  });
+  button.append($("delete-icon").content.cloneNode(true));
+  return button;
+}
+
+// A tag shows its count and filters the log.
+function makeTag(text, videos) {
+  const tag = make("button", text, {
+    className: "tag",
+    title: `Show only videos that match "${text}"`,
+    ariaPressed: String(text === selected),
+    onclick: () => {
+      selected = text === selected ? null : text;
+      render();
+    },
+  });
+  tag.append(make("span", videos.filter((video) => hasTag(video, text)).length));
+  return tag;
+}
+
+function renderTags(tags, videos) {
+  const { category, placeholder } = LISTS[list];
+  $("show-phrases").ariaPressed = String(list === "phrases");
+  $("show-whitelist").ariaPressed = String(list === "whitelist");
+  $("music-row").hidden = list !== "whitelist";
+  $("phrase").placeholder = placeholder;
+  $("phrase").ariaLabel = `Tags for the ${category}, separated by commas`;
+  const items = [...tags].sort((a, b) => a.localeCompare(b)).map((tag) => {
+    const item = make("li", "", { className: tag === selected ? "selected" : "" });
+    item.append(makeTag(tag, videos), makeDeleteButton(tag, () => deleteTag(list, tag)));
     return item;
   });
   $("phrases").replaceChildren(
@@ -90,8 +117,8 @@ function renderPhrases(phrases, videos) {
 function renderLog(videos) {
   const shown = selected ? videos.filter((video) => hasTag(video, selected)) : videos;
   $("log-title").textContent = selected
-    ? `Blocked by "${selected}" (${shown.length})`
-    : `Blocked videos (${shown.length})`;
+    ? `${LISTS[list].log} by "${selected}" (${shown.length})`
+    : `${LISTS[list].log} videos (${shown.length})`;
   $("show-all").hidden = !selected;
   $("clear").hidden = Boolean(selected) || !videos.length;
   const rows = shown.slice(0, MAX_LOG_ROWS).map(({ id, title, reasons, date }) => {
@@ -108,29 +135,43 @@ function renderLog(videos) {
     return row;
   });
   $("log").replaceChildren(
-    ...(rows.length ? rows : [make("li", "No blocked videos.", { className: "empty" })]),
+    ...(rows.length ? rows : [make("li", "No videos.", { className: "empty" })]),
   );
 }
 
 async function render() {
-  const { phrases = [], enabled = true, apiKey, apiError, transcriptError, ...rest } = await storage.get(null);
+  const { phrases = [], whitelist = [], allowMusic = true, enabled = true, apiKey, apiError, transcriptError, ...rest } = await storage.get(null);
   const videos = Object.entries(rest)
     .filter(([key]) => key.startsWith("log:"))
-    .map(([key, video]) => ({ id: key.slice("log:".length), ...video }))
+    .map(([key, video]) => ({ id: key.slice("log:".length), list: "blacklist", ...video }))
+    .filter((video) => video.list === LISTS[list].category)
     .sort((a, b) => b.date - a.date);
   renderStatus(enabled, apiKey, apiError, transcriptError);
-  renderPhrases(phrases, videos);
+  renderTags({ phrases, whitelist }[list], videos);
+  $("allow-music").checked = allowMusic;
   renderLog(videos);
 }
 
 $("add").addEventListener("submit", async (event) => {
   event.preventDefault();
-  const list = $("phrase").value.toLowerCase().split(",").map((p) => p.trim()).filter(Boolean);
-  if (!list.length) return;
+  const newTags = $("phrase").value.toLowerCase().split(",").map((t) => t.trim()).filter(Boolean);
+  if (!newTags.length) return;
   $("phrase").value = "";
-  const added = await addPhrases(list);
-  showMessage(added.length ? `Added ${added.length}.` : "Already in your tags.");
+  const added = await addTags(list, newTags);
+  showMessage(added.length ? `Added ${added.length}.` : "Already in this list.");
 });
+
+function showList(key) {
+  list = key;
+  selected = null;
+  showMessage("");
+  render();
+  $("phrase").focus();
+}
+$("show-phrases").addEventListener("click", () => showList("phrases"));
+$("show-whitelist").addEventListener("click", () => showList("whitelist"));
+
+$("allow-music").addEventListener("change", () => storage.set({ allowMusic: $("allow-music").checked }));
 
 $("enabled").addEventListener("change", () => storage.set({ enabled: $("enabled").checked }));
 
@@ -148,9 +189,13 @@ $("show-all").addEventListener("click", () => {
   render();
 });
 
+// Clears only the log of the list on the screen.
 $("clear").addEventListener("click", async () => {
-  const keys = Object.keys(await storage.get(null));
-  await storage.remove(keys.filter((key) => key.startsWith("log:")));
+  const stored = Object.entries(await storage.get(null));
+  const keys = stored
+    .filter(([key, video]) => key.startsWith("log:") && (video.list ?? "blacklist") === LISTS[list].category)
+    .map(([key]) => key);
+  await storage.remove(keys);
 });
 
 // Returns an error message, or null if the key works.
@@ -182,6 +227,6 @@ $("key-form").addEventListener("submit", async (event) => {
 });
 
 storage.onChanged.addListener((changes) => {
-  if (Object.keys(changes).some((key) => !/^(details|matches):/.test(key))) render();
+  if (Object.keys(changes).some((key) => !/^(video|matches):/.test(key))) render();
 });
 render();
