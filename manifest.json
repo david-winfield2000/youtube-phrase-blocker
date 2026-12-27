@@ -5,12 +5,18 @@
   "icons": { "48": "icon.svg", "96": "icon.svg" },
   "description": "Hides YouTube videos by phrase, channel, or category. Checks titles, descriptions, and transcripts.",
   "permissions": ["storage"],
-  "action": { "default_title": "YouTube Phrase Blocker", "default_popup": "popup.html" },
+  "action": { "default_title": "YouTube Phrase Blocker", "default_popup": "popup/popup.html" },
   "content_scripts": [
     {
       "matches": ["https://www.youtube.com/*"],
-      "js": ["content.js"],
-      "css": ["content.css"],
+      "js": [
+        "content/page.js",
+        "content/rules.js",
+        "content/youtube.js",
+        "content/sources.js",
+        "content/main.js"
+      ],
+      "css": ["content/content.css"],
       "run_at": "document_start"
     }
   ],

@@ -33,10 +33,22 @@ Firefox removes a temporary extension when it closes. For a permanent installati
 There is no build step. Make a zip file and upload it to [addons.mozilla.org](https://addons.mozilla.org/developers/):
 
 ```sh
-zip youtube-phrase-blocker.zip manifest.json icon.svg content.js content.css popup.html popup.js popup.css
+zip -r youtube-phrase-blocker.zip manifest.json icon.svg content popup
 ```
 
 Increase `version` in `manifest.json` before each upload.
+
+## Code
+
+The files in `content/` run on YouTube pages. They share one global scope, so `manifest.json` must load them in this order:
+
+- `page.js`: YouTube page structure. If the filter stops working, look here first.
+- `rules.js`: phrase matching, and the decision to block or show.
+- `youtube.js`: requests to YouTube.
+- `sources.js`: queues, stored results, and pauses.
+- `main.js`: scans the page and hides the videos.
+
+The files in `popup/` are for the popup: `helpers.js`, `log.js`, `lists.js`, and `popup.js`.
 
 ## Privacy
 
