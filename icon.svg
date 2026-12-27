@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" width="96" height="96">
+  <!-- Lines of text in the shape of a play button. The dark line is the blocked one. -->
+  <rect width="96" height="96" rx="22" fill="#e0263c"/>
+  <g stroke-width="10" stroke-linecap="round" stroke="#fff">
+    <path d="M27 20h7M27 34h26M27 62h26M27 76h7"/>
+    <path d="M27 48h45" stroke="#4a0712"/>
+  </g>
+</svg>
