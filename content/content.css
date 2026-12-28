@@ -34,7 +34,7 @@
     ytd-grid-video-renderer:has(a#thumbnail[href^="/shorts/"]),
     yt-lockup-view-model:has(a[href^="/shorts/"]),
     ytd-guide-entry-renderer:has(a[title="Shorts"]),
-    ytd-mini-guide-entry-renderer:has(a[title="Shorts"])
+    ytd-mini-guide-entry-renderer:has(a:is([title="Shorts"], [aria-label="Shorts"]))
   ) {
   display: none !important;
 }
