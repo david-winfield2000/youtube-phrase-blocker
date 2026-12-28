@@ -1,6 +1,6 @@
 # <img src="icon.svg" alt="" width="32" height="32"> YouTube Phrase Blocker
 
-A Firefox extension that hides YouTube videos that contain the phrases you block.
+A Chrome extension that hides YouTube videos that contain the phrases you block.
 
 ![Before and after: the phrase "doomscroll" is added, and the matching videos disappear](docs/demo.webp)
 
@@ -25,19 +25,18 @@ The rules apply to the home page, search results, and the sidebar next to a vide
 
 ## Install for development
 
-You need Firefox 142 or later, on a computer.
+You need Chrome 136 or later, on a computer.
 
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on** and select `manifest.json`.
-
-Firefox removes a temporary extension when it closes. For a permanent installation, Mozilla must sign the extension.
+1. Open `chrome://extensions`.
+2. Turn on **Developer mode**.
+3. Click **Load unpacked** and select this folder.
 
 ## Build
 
-There is no build step. Make a zip file and upload it to [addons.mozilla.org](https://addons.mozilla.org/developers/):
+There is no build step. Make a zip file and upload it to the [Chrome Web Store](https://chrome.google.com/webstore/devconsole):
 
 ```sh
-zip -r youtube-phrase-blocker.zip manifest.json icon.svg content popup
+zip -r youtube-phrase-blocker.zip manifest.json icon.png content popup
 ```
 
 Increase `version` in `manifest.json` before each upload.

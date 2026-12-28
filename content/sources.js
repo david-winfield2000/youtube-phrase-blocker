@@ -90,7 +90,7 @@ async function check(source, id) {
   // dropIncomplete replaces these, so a result for old lists has no effect.
   const { requested, results } = source;
   const key = source.storageKey + id;
-  let result = (await browser.storage.local.get(key))[key];
+  let result = (await chrome.storage.local.get(key))[key];
   if (!result || !source.isComplete(result)) {
     if (isPaused(source)) {
       requested.delete(id); // try again after the pause
@@ -99,14 +99,14 @@ async function check(source, id) {
     try {
       result = await loadWithRetry(source, id);
       source.failedVideos = 0;
-      if (source.error) browser.storage.local.remove(source.errorKey); // it works again
+      if (source.error) chrome.storage.local.remove(source.errorKey); // it works again
     } catch (error) {
       source.failedVideos++;
       if (error.isBlock || source.failedVideos >= MAX_FAILED_VIDEOS) {
         source.failedVideos = 0;
         requested.delete(id); // try again after the pause
         source.error = { message: error.message, until: Date.now() + PAUSE_MS };
-        browser.storage.local.set({ [source.errorKey]: source.error });
+        chrome.storage.local.set({ [source.errorKey]: source.error });
         return;
       }
       result = source.empty; // only this video failed, so it passes

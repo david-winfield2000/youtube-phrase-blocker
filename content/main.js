@@ -19,7 +19,7 @@ function writeLog(id, title, list, reasons) {
   if (logged.get(id) === key) return;
   logged.set(id, key);
   // One storage key for each video, so that tabs do not overwrite each other.
-  browser.storage.local.set({ [`log:${id}`]: { title, list, reasons, date: Date.now() } });
+  chrome.storage.local.set({ [`log:${id}`]: { title, list, reasons, date: Date.now() } });
 }
 
 function startTimeLimit(id) {
@@ -96,7 +96,7 @@ function applyShorts() {
   document.documentElement.toggleAttribute(SHORTS_ATTRIBUTE, enabled && blockShorts);
 }
 
-browser.storage.onChanged.addListener((changes) => {
+chrome.storage.onChanged.addListener((changes) => {
   if (changes.enabled) enabled = changes.enabled.newValue ?? true;
   if (changes.blockShorts) blockShorts = changes.blockShorts.newValue ?? false;
   applyShorts();
@@ -104,14 +104,14 @@ browser.storage.onChanged.addListener((changes) => {
     if (changes[source.errorKey]) source.error = changes[source.errorKey].newValue ?? null;
   }
   if (RULE_KEYS.some((key) => changes[key])) {
-    browser.storage.local.get(RULE_KEYS).then((stored) => {
+    chrome.storage.local.get(RULE_KEYS).then((stored) => {
       setRules(stored);
       // Count again only if the stored counts do not give a verdict.
       if (changes.phrases || changes.whitelist || changes.mentions) dropIncomplete(transcripts);
     });
   } else if (changes.enabled) planScan();
 });
-browser.storage.local.get(null).then((stored) => {
+chrome.storage.local.get(null).then((stored) => {
   enabled = stored.enabled ?? true;
   blockShorts = stored.blockShorts ?? false;
   applyShorts();
@@ -123,7 +123,7 @@ browser.storage.local.get(null).then((stored) => {
   const old = Object.keys(stored).filter((key) =>
     /^((description|details|transcript|counts|video):|(apiKey|apiError|allowMusic|transcriptSettings)$)/.test(key),
   );
-  if (old.length) browser.storage.local.remove(old);
+  if (old.length) chrome.storage.local.remove(old);
 });
 
 // YouTube uses cards again for other videos, so also look for link and text changes.

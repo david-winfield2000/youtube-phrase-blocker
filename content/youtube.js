@@ -11,16 +11,25 @@ const ABOUT_KEY = "about:"; // storage key prefix for the description and channe
 const PLAYER_KEY = "info:"; // storage key prefix for the category
 const COUNTS_KEY = "matches:"; // storage key prefix for the number of matches
 
+let clientVersion;
+
+// A content script cannot read the variables of the page, so read the text of its scripts.
+function getClientVersion() {
+  for (const script of clientVersion ? [] : document.scripts) {
+    clientVersion = /"INNERTUBE_CLIENT_VERSION":"([\d.]+)"/.exec(script.textContent)?.[1];
+    if (clientVersion) break;
+  }
+  return clientVersion ?? FALLBACK_CLIENT_VERSION;
+}
+
 async function callYouTube(endpoint, body) {
-  const clientVersion =
-    window.wrappedJSObject?.ytcfg?.get("INNERTUBE_CLIENT_VERSION") ?? FALLBACK_CLIENT_VERSION;
   const response = await fetch(`${API}${endpoint}?prettyPrint=false`, {
     method: "POST",
     credentials: "omit", // not connected to the user's account, so no effect on the feed
     redirect: "manual",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      context: { client: { clientName: "WEB", clientVersion, hl: "en" } },
+      context: { client: { clientName: "WEB", clientVersion: getClientVersion(), hl: "en" } },
       ...body,
     }),
   });
@@ -49,7 +58,7 @@ async function fetchAbout(id) {
     channel: owner?.title?.runs?.[0]?.text ?? "",
     handle: /@[^/]+$/.exec(url)?.[0] ?? "",
   };
-  browser.storage.local.set({ [ABOUT_KEY + id]: result });
+  chrome.storage.local.set({ [ABOUT_KEY + id]: result });
   return result;
 }
 
@@ -63,7 +72,7 @@ async function fetchPlayer(id) {
   const result = {
     category: microformat?.playerMicroformatRenderer?.category ?? "", // in English: hl is "en"
   };
-  browser.storage.local.set({ [PLAYER_KEY + id]: result });
+  chrome.storage.local.set({ [PLAYER_KEY + id]: result });
   return result;
 }
 
@@ -88,6 +97,6 @@ async function fetchTranscript(id) {
   );
   const result = { counts, seconds };
   if (!text) result.emptyUntil = Date.now() + EMPTY_TRANSCRIPT_MS;
-  browser.storage.local.set({ [COUNTS_KEY + id]: result });
+  chrome.storage.local.set({ [COUNTS_KEY + id]: result });
   return result;
 }

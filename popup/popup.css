@@ -13,7 +13,7 @@
 * { box-sizing: border-box; scrollbar-width: thin; }
 [hidden] { display: none !important; }
 
-/* Fixed size: Firefox adds scrollbars to popups that are taller than 600px. */
+/* Fixed size: the browser adds scrollbars to popups that are taller than 600px. */
 body { display: flex; flex-direction: column; width: 560px; height: 560px; margin: 0; overflow: hidden; background: var(--background); color: var(--text); font: 14px/1.4 system-ui, sans-serif; }
 h1, h2, h3, p, ul { margin: 0; padding: 0; }
 h1 { font-size: 15px; }

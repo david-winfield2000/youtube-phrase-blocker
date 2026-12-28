@@ -1,6 +1,6 @@
 "use strict";
 
-const storage = browser.storage.local;
+const storage = chrome.storage.local;
 const $ = (id) => document.getElementById(id);
 const $$ = (selector) => document.querySelectorAll(selector);
 
