@@ -16,6 +16,17 @@ function makeSource(properties) {
   };
 }
 
+// Tells if the stored counts are sufficient to show or block the video with the current rules.
+function hasTranscriptVerdict({ counts, seconds, emptyUntil }) {
+  // A video without a transcript has no matches for new phrases either.
+  if (emptyUntil) return Date.now() < emptyUntil;
+  const minimum = mentions[getLengthRange(seconds / 60)];
+  const matches = (list) => list.some((p) => counts[p.text] >= minimum);
+  const isCounted = (list) => list.every((p) => p.text in counts);
+  // The whitelist wins. After that, one blocked phrase is sufficient.
+  return matches(whitelist) || (isCounted(whitelist) && (matches(phrases) || isCounted(phrases)));
+}
+
 // canChange tells if the data can change a decision that is already possible without it.
 const about = makeSource({
   errorKey: "aboutError",
@@ -46,11 +57,11 @@ const player = makeSource({
 const transcripts = makeSource({
   errorKey: "transcriptError",
   storageKey: COUNTS_KEY,
-  load: fetchTranscript, // -> { counts: { phrase: number }, seconds }
+  load: fetchTranscript, // -> { counts: { phrase: number }, seconds, emptyUntil }
   // Without a blacklist phrase, a transcript cannot hide a video.
   isNeeded: () => isOn("transcript") && phrases.length > 0,
   canChange: () => false,
-  isComplete: ({ counts }) => allTags.every((p) => p.text in counts),
+  isComplete: hasTranscriptVerdict,
   empty: { counts: {}, seconds: 0 },
   step: "Checking transcript",
 });
@@ -76,7 +87,7 @@ async function loadWithRetry(source, id) {
 }
 
 async function check(source, id) {
-  // resetSource replaces these, so a result for old lists has no effect.
+  // dropIncomplete replaces these, so a result for old lists has no effect.
   const { requested, results } = source;
   const key = source.storageKey + id;
   let result = (await browser.storage.local.get(key))[key];
@@ -122,8 +133,18 @@ function request(source, id) {
   runQueue(source);
 }
 
-function resetSource(source) {
+// Uses the stored results immediately, so that known videos do not wait in the queue.
+function loadStored(source, stored) {
+  for (const [key, result] of Object.entries(stored)) {
+    if (key.startsWith(source.storageKey) && source.isComplete(result)) {
+      source.results.set(key.slice(source.storageKey.length), result);
+    }
+  }
+}
+
+// After a rule change, keeps the results that also answer the new rules.
+function dropIncomplete(source) {
   source.queue = [];
   source.requested = new Set();
-  source.results = new Map();
+  source.results = new Map([...source.results].filter(([, result]) => source.isComplete(result)));
 }

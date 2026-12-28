@@ -4,6 +4,7 @@
 const API = "https://www.youtube.com/youtubei/v1/";
 const FALLBACK_CLIENT_VERSION = "2.20261222.00.00";
 const TRANSCRIPT_PANEL = "PAmodern_transcript_view";
+const EMPTY_TRANSCRIPT_MS = 24 * 60 * 60 * 1000; // then look again: YouTube can add one later
 const BLOCK_STATUSES = [0, 403, 429]; // 0 is a redirect to the "sorry" page
 
 const ABOUT_KEY = "about:"; // storage key prefix for the description and channel
@@ -86,7 +87,7 @@ async function fetchTranscript(id) {
     allTags.map((p) => [p.text, text.match(new RegExp(p.regex, "giu"))?.length ?? 0]),
   );
   const result = { counts, seconds };
-  // Do not store an empty result: YouTube can add a transcript later.
-  if (text) browser.storage.local.set({ [COUNTS_KEY + id]: result });
+  if (!text) result.emptyUntil = Date.now() + EMPTY_TRANSCRIPT_MS;
+  browser.storage.local.set({ [COUNTS_KEY + id]: result });
   return result;
 }

@@ -106,7 +106,8 @@ browser.storage.onChanged.addListener((changes) => {
   if (RULE_KEYS.some((key) => changes[key])) {
     browser.storage.local.get(RULE_KEYS).then((stored) => {
       setRules(stored);
-      if (changes.phrases || changes.whitelist) resetSource(transcripts); // count again
+      // Count again only if the stored counts do not give a verdict.
+      if (changes.phrases || changes.whitelist || changes.mentions) dropIncomplete(transcripts);
     });
   } else if (changes.enabled) planScan();
 });
@@ -116,6 +117,7 @@ browser.storage.local.get(null).then((stored) => {
   applyShorts();
   for (const source of SOURCES) source.error = stored[source.errorKey] ?? null;
   setRules(stored);
+  for (const source of SOURCES) loadStored(source, stored); // after setRules: it needs the phrases
 
   // Remove data that only older versions used.
   const old = Object.keys(stored).filter((key) =>
