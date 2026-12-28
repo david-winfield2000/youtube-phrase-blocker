@@ -2,6 +2,10 @@
 
 A Firefox extension that hides YouTube videos that contain the phrases you block.
 
+![Before and after: the phrase "doomscroll" is added, and the matching videos disappear](docs/demo.webp)
+
+<img src="docs/panel.png" alt="The main panel, with the phrases to block and to always show" width="420">
+
 ## Main features: phrase blocking
 
 - **Checks more than the title:** it also checks the description and the transcript. You can turn off each check.
