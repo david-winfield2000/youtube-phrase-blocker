@@ -76,7 +76,7 @@ const cardObserver = new IntersectionObserver(
 function scan() {
   scanPlanned = false;
   const hasRules = phrases.length || channels.blacklist.length || categories.blacklist.length;
-  const active = enabled && hasRules && PAGES.includes(location.pathname);
+  const active = enabled && hasRules;
   for (const card of document.querySelectorAll(CARDS)) {
     if (card.parentElement.closest(CARDS)) continue; // the outer card controls it
     cardObserver.observe(card); // no effect if it already observes the card
