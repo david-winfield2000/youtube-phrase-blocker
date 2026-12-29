@@ -21,7 +21,7 @@ A Chrome extension that hides YouTube videos that contain the phrases you block.
 - **Categories:** block or always show a YouTube category, such as Gaming.
 - **Log:** shows each video that matched a rule, and the reason.
 
-The rules apply to the home page, search results, and the sidebar next to a video. The Shorts switch applies to all of `www.youtube.com`.
+The rules apply to all pages of `www.youtube.com`, such as the home page, search results, channel pages, playlists, subscriptions, and the videos next to a video. They do not apply to playlist cards, or to the suggestions that show in the player when a video ends.
 
 ## Install for development
 

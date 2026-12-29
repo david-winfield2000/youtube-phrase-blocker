@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YouTube Phrase Blocker",
-  "version": "0.15.1",
+  "version": "0.16.0",
   "icons": { "128": "icon.png" },
   "description": "Hides YouTube videos by phrase, channel, or category. Checks titles, descriptions, and transcripts.",
   "minimum_chrome_version": "136",
